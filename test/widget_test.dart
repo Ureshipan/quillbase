@@ -20,11 +20,12 @@ Github fake({void Function(Json)? onCommit, String current = 'h1'}) => Github(
   'test',
   transport: MockClient((request) async {
     final path = request.url.path;
-    if (path.endsWith('/ref/heads/notes'))
+    if (path.endsWith('/ref/heads/notes')) {
       return json({
         'object': {'sha': current},
       });
-    if (path.endsWith('/trees/$current'))
+    }
+    if (path.endsWith('/trees/$current')) {
       return json({
         'tree': [
           {'mode': '100644', 'path': 'content/index.md', 'sha': hash},
@@ -32,8 +33,10 @@ Github fake({void Function(Json)? onCommit, String current = 'h1'}) => Github(
           {'mode': '100644', 'path': 'engine.js', 'sha': hash},
         ],
       });
-    if (path.endsWith('/blobs/$hash'))
+    }
+    if (path.endsWith('/blobs/$hash')) {
       return json({'content': base64Encode(data)});
+    }
     if (path == '/graphql') {
       final input = jsonDecode(
         utf8.decode(request.bodyBytes),
@@ -95,6 +98,7 @@ void main() {
   });
   test('rewrite links but not code', () {
     const files = ['Samos/Мир.md', 'Samos/a.md', 'files/test map.svg'];
+    expect(resolveFile(['дом 2.md'], 'a.md', 'дом%202.md'), 'дом 2.md');
     expect(resolveFile(files, 'Samos/a.md', 'test%20map.svg'), files.last);
     expect(
       moveLinks(
@@ -131,11 +135,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('test'), findsOneWidget);
-      await tester.enterText(
-        find.byWidgetPredicate((w) => w is TextField && w.expands),
-        'Сохранить текст',
-      );
+      final source = find.byWidgetPredicate((w) => w is TextField && w.expands);
+      expect(tester.widget<TextField>(source).controller!.text, 'test');
+      await tester.enterText(source, 'Сохранить текст');
       await tester.tap(find.text('Сохранить'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Сохранено в GitHub'), findsOneWidget);

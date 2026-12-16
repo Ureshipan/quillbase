@@ -148,18 +148,22 @@ class Github {
         .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 35));
     if (r.statusCode == 404 && allowMissing) return null;
-    if (r.statusCode == 401)
+    if (r.statusCode == 401) {
       throw Problem('GitHub отклонил токен. Войдите заново.');
-    if (r.statusCode == 403)
+    }
+    if (r.statusCode == 403) {
       throw Problem(
         'GitHub отказал в доступе. Проверьте права Contents и лимит запросов.',
       );
-    if (r.statusCode == 404)
+    }
+    if (r.statusCode == 404) {
       throw Problem(
         'Репозиторий или ветка недоступны. Проверьте адрес и права токена.',
       );
-    if (r.statusCode != 200 && r.statusCode != 201)
+    }
+    if (r.statusCode != 200 && r.statusCode != 201) {
       throw Problem('Ошибка GitHub · HTTP ${r.statusCode}');
+    }
     return jsonDecode(utf8.decode(r.bodyBytes));
   }
 
@@ -198,8 +202,9 @@ class Github {
     final head = await _head(p);
     if (known != null && head == known.head) return known;
     final r = await _request('repos/${p.repo}/git/trees/$head?recursive=1');
-    if (r['truncated'] == true)
+    if (r['truncated'] == true) {
       throw Problem('GitHub вернул неполное дерево. Запись отключена.');
+    }
     final prefix = '${p.root}/';
     final files = <String, String>{};
     for (final item in r['tree']) {
@@ -213,8 +218,9 @@ class Github {
   }
 
   Future<Uint8List> bytes(Project p, String sha) async {
-    if (!RegExp(r'^[a-f0-9]{40}$').hasMatch(sha))
+    if (!RegExp(r'^[a-f0-9]{40}$').hasMatch(sha)) {
       throw Problem('Неизвестная версия');
+    }
     final r = await _request('repos/${p.repo}/git/blobs/$sha');
     final raw = base64Decode((r['content'] as String).replaceAll('\n', ''));
     if (blobId(raw) != sha) throw Problem('Неполный ответ GitHub');

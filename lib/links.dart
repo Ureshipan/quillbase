@@ -3,7 +3,14 @@ import 'repository.dart';
 String? resolveFile(Iterable<String> files, String source, String href) {
   String raw;
   try {
-    raw = Uri.decodeComponent(href.split('#').first);
+    // Markdown accepts both Unicode paths and percent escapes in one link.
+    raw = href
+        .split('#')
+        .first
+        .replaceAllMapped(
+          RegExp(r'(?:%[A-Fa-f0-9]{2})+'),
+          (part) => Uri.decodeComponent(part[0]!),
+        );
   } catch (_) {
     return null;
   }
@@ -52,8 +59,9 @@ String moveLinks(
     final dest = resolveFile(files, source, raw);
     if (dest == null || (dest != old && current == source)) return m[0]!;
     final path = dest == old ? target : dest;
-    if (m[1] != null)
+    if (m[1] != null) {
       return '[[${path.endsWith('.md') ? posix.withoutExtension(path) : path}${m[2]}]]';
+    }
     return '](${linkTo(current, path)}${m[4] ?? ''})';
   });
 }

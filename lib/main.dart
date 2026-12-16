@@ -107,7 +107,7 @@ class _AccountState extends State<Account> {
             value: jsonEncode({'user': name, 'token': token}),
           );
         } catch (_) {
-          if (mounted)
+          if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
                 content: Text(
@@ -115,6 +115,7 @@ class _AccountState extends State<Account> {
                 ),
               ),
             );
+          }
         }
       }
       field.clear();
@@ -133,31 +134,34 @@ class _AccountState extends State<Account> {
     try {
       await secret.delete(key: 'account');
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Проверьте доступность системной связки ключей'),
           ),
         );
+      }
     }
     github?.client.close();
-    if (mounted)
+    if (mounted) {
       setState(() {
         user = null;
         github = null;
         cache = null;
       });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (github != null)
+    if (github != null) {
       return Projects(
         api: github!,
         store: cache!,
         login: user!,
         logout: logout,
       );
+    }
     final theme = Theme.of(context);
     return Scaffold(
       body: SafeArea(
@@ -423,8 +427,9 @@ class _AddProjectState extends State<AddProject> {
         return;
       }
       final snapshot = await widget.api.snapshot(project);
-      if (snapshot.pages.isEmpty)
+      if (snapshot.pages.isEmpty) {
         throw Problem('В этой папке нет страниц Markdown');
+      }
       if (mounted) Navigator.pop(context, project);
     } catch (e) {
       error = e is Problem

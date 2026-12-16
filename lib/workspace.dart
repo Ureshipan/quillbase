@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -74,7 +73,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       if (mounted) refresh();
     });
     timer = Timer.periodic(const Duration(seconds: 60), (_) {
-      if (mounted && !busy) refresh();
+      if (mounted && !busy) checkForChanges();
     });
   }
 
@@ -136,6 +135,43 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   void setTree(Snapshot next) {
     tree = next;
     cache.write(key, next.toJson());
+  }
+
+  // Checking the branch must not take away the keyboard while the user types.
+  bool checking = false;
+  Future<void> checkForChanges() async {
+    if (checking) return;
+    if (file == null || pending || tree == null) return refresh();
+    checking = true;
+    final previous = tree;
+    try {
+      final latest = await api.snapshot(p, known: previous);
+      if (!mounted || busy || tree != previous) return;
+      if (latest != previous) setTree(latest);
+      if (base != latest.files[file] &&
+          !changed &&
+          latest.files.containsKey(file)) {
+        offline = false;
+        await open(file!);
+      } else {
+        setState(() {
+          if (base != latest.files[file]) {
+            message = 'Версия на GitHub изменилась';
+          } else if (offline) {
+            message = changed ? 'Черновик на устройстве' : 'Актуальная версия';
+          }
+          offline = false;
+        });
+      }
+    } catch (e) {
+      if (!mounted || busy || tree != previous) return;
+      setState(() {
+        offline = true;
+        message = e is Problem ? e.message : 'Нет связи · локальная копия';
+      });
+    } finally {
+      checking = false;
+    }
   }
 
   Future<void> refresh() async {
@@ -326,8 +362,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     setState(() => busy = true);
     try {
       final start = tree!;
-      if (start.files[old] != base)
+      if (start.files[old] != base) {
         throw Problem('Обновите страницу перед перемещением');
+      }
       final changes = <String, List<int>?>{old: null};
       final affected = <String>[];
       for (final name in start.pages) {
@@ -344,8 +381,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
         if (name != old && fixed != text) {
           affected.add(name);
           if (next != null) {
-            if (drafts.containsKey(name))
+            if (drafts.containsKey(name)) {
               throw Problem('Сохраните черновик $name перед перемещением');
+            }
             changes[name] = utf8.encode(fixed);
           }
         }
@@ -359,8 +397,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
                 : 'Изменения попадут в один коммит. Будут обновлены распознанные ссылки.') +
             (affected.isEmpty ? '' : '\n\n${affected.join('\n')}'),
         remove ? 'Удалить' : 'Переместить',
-      ))
+      )) {
         return;
+      }
       final tip = await api.commit(
         p,
         start,
@@ -475,7 +514,8 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     pending = false;
     flush();
     try {
-      final baseline = Snapshot(tree!.head, {...tree!.files});
+      cache.cacheUpload(utf8.encode(text));
+      final baseline = tree ?? Snapshot('', {});
       // Draft contents may be older than the current workspace snapshot.
       final expectations = Map<String, String>.from(baseline.files);
       if (base == null) {
@@ -559,8 +599,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       } catch (_) {}
       await Future<void>.delayed(const Duration(seconds: 3));
     }
-    if (mounted && current == ticket && !changed)
+    if (mounted && current == ticket && !changed) {
       setState(() => message = 'В GitHub · публикация не подтверждена');
+    }
   }
 
   Future<void> discard() async {
@@ -569,8 +610,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
           'Локальные правки и неотправленные вложения будут потеряны.',
           'Убрать',
         ) ||
-        !mounted)
+        !mounted) {
       return;
+    }
     final old = file;
     drafts.remove(old);
     file = null;
@@ -579,6 +621,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     pending = false;
     editor.clear();
     cache.write('$key/drafts', drafts);
+    setState(() => message = 'Черновик удалён');
     if (old != null && pages.contains(old)) {
       await open(old);
     } else if (pages.isNotEmpty) {
@@ -686,10 +729,12 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       if (selected.isEmpty || !mounted || current != file) return;
       final first = selected.first;
       final ext = first.extension?.toLowerCase();
-      if (!['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'].contains(ext))
+      if (!['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'].contains(ext)) {
         throw Problem('Поддерживаются PNG, JPEG, GIF, WebP и AVIF');
-      if ((await first.length() ?? 0) > 8 * 1024 * 1024)
+      }
+      if ((await first.length() ?? 0) > 8 * 1024 * 1024) {
         throw Problem('Размер изображения ограничен 8 МБ');
+      }
       final bytes = await first.readAsBytes();
       if (!mounted || current != file) return;
       final id = cache.cacheUpload(bytes);
@@ -705,8 +750,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   Widget image(Uri uri, String? imageTitle, String? alt) {
     final all = {...?tree?.files, ...pictures};
     final path = resolveFile(all.keys, file!, uri.toString());
-    if (path == null)
+    if (path == null) {
       return Text(alt?.isNotEmpty == true ? alt! : '[Изображение]');
+    }
     final hash = all[path]!;
     return FutureBuilder<Uint8List>(
       future: assets.putIfAbsent(hash, () => cache.blob(p, hash, api)),
