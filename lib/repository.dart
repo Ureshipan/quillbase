@@ -267,7 +267,7 @@ class Github {
         if (tip.files[name] != base.files[name]) throw Conflict(name, tip);
       }
       final input = {
-        'branch': {'repositoryNameWithOwner': p.repo, 'refName': p.branch},
+        'branch': {'repositoryNameWithOwner': p.repo, 'branchName': p.branch},
         'expectedHeadOid': tip.head,
         'message': {'headline': description},
         'fileChanges': {

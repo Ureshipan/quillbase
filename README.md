@@ -49,3 +49,7 @@ flutter build apk --release
 ```
 
 [GitHub Actions](.github/workflows/build.yml) собирает Linux и неподписанный Android APK. Подпись выполняется отдельно с помощью Android apksigner. Ключ релиза хранится вне репозитория и нужен для обновления ранее установленного приложения.
+
+## Выпуск
+
+После сборки подпишите APK локально и проверьте подпись через `apksigner verify`. Для выпуска из коммита main подготовьте во временной ветке `release-files/vX.Y.Z` только подписанный `Quillbase-android.apk`, `Quillbase-linux-x64.tar.gz`, файл `source.txt` с полным SHA исходников, `release.md` с описанием и результат `sha256sum Quillbase-android.apk Quillbase-linux-x64.tar.gz > SHA256SUMS`. На коммит исходников поставьте лёгкий тег `vX.Y.Z` и отправьте его. После проверки файлов в GitHub Releases временную ветку можно удалить. Ключ подписи и его пароль остаются на устройстве подписания.

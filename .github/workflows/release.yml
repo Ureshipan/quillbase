@@ -1,0 +1,25 @@
+name: Publish signed packages
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Fetch packages prepared by the offline signer
+        uses: actions/checkout@v6
+        with:
+          ref: release-files/${{ github.ref_name }}
+          persist-credentials: false
+      - name: Verify and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(cat source.txt)" = "$GITHUB_SHA"
+          test "$(wc -l < SHA256SUMS)" = 2
+          sha256sum Quillbase-android.apk Quillbase-linux-x64.tar.gz | diff -u SHA256SUMS -
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Quillbase ${GITHUB_REF_NAME#v}" --notes-file release.md \
+            Quillbase-android.apk Quillbase-linux-x64.tar.gz SHA256SUMS

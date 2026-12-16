@@ -1,0 +1,29 @@
+name: Check GitHub saves
+on:
+  push:
+    branches: [main]
+    paths: [lib/repository.dart, tool/github_test.dart, .github/workflows/integration.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  integration:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          git clone --quiet --depth 1 --branch 3.50.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - name: Save and read back Markdown in an isolated branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_BRANCH: quillbase-check-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          gh api --silent --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/heads/$CHECK_BRANCH" -f sha="$GITHUB_SHA"
+          trap 'gh api --silent --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$CHECK_BRANCH"' EXIT
+          dart run tool/github_test.dart

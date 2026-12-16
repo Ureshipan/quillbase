@@ -77,6 +77,10 @@ void main() {
       'index.md': utf8.encode('Другое'),
       'files/one.jpg': [42],
     }, 'Правка');
+    expect(sent!['branch'], {
+      'repositoryNameWithOwner': p.repo,
+      'branchName': p.branch,
+    });
     expect(sent!['expectedHeadOid'], 'h2');
     expect(sent!['fileChanges']['additions'], hasLength(2));
     expect(tip.files['Мир.md'], hash);
