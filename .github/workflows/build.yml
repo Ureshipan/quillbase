@@ -26,6 +26,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
       - name: Set up Flutter
         run: |
           git clone --quiet --depth 1 --branch 3.50.3 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
@@ -44,13 +45,17 @@ jobs:
                   settings.pluginManagement.repositories {
                       gradlePluginPortal { content { includeGroupByRegex 'org[.]gradle[.].*' } }
                       mavenCentral()
+                      maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
                       google()
                   }
               }
           }
           GRADLE
-          echo 'org.gradle.logging.level=info' >> "$HOME/.gradle/gradle.properties"
-          flutter build apk --release --build-number="${{ github.run_number }}"
+          for attempt in 1 2 3; do
+            if flutter build apk --release --build-number="${{ github.run_number }}"; then break; fi
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep $((attempt * 15))
+          done
           mkdir output
           apk=build/app/outputs/flutter-apk/app-release.apk
           if [[ ! -s "$apk" ]]; then apk=build/app/outputs/apk/release/app-release-unsigned.apk; fi

@@ -23,3 +23,33 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag \
             --title "Quillbase ${GITHUB_REF_NAME#v}" --notes-file release.md \
             Quillbase-android.apk Quillbase-linux-x64.tar.gz SHA256SUMS
+  android:
+    name: Launch signed release on Android 15
+    needs: publish
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Fetch released APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" -p Quillbase-android.apk -p SHA256SUMS
+          sha256sum --check --ignore-missing SHA256SUMS
+      - name: Install and start
+        run: |
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager "$image" "emulator" "platform-tools"
+          echo no | avdmanager create avd --name test --package "$image"
+          emulator -avd test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect >emulator.log 2>&1 &
+          trap 'adb emu kill || true; tail -n 25 emulator.log' EXIT
+          timeout 300s bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb install Quillbase-android.apk
+          adb shell am start -W -n app.quillbase.quillbase/.MainActivity
+          sleep 12
+          adb shell pidof app.quillbase.quillbase
+          adb shell dumpsys activity activities | grep -Ei 'resumed.*app.quillbase.quillbase'

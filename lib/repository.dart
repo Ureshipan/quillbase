@@ -303,9 +303,13 @@ class Github {
         return Snapshot(sha, files);
       }
       if (await _head(p) == tip.head) {
-        throw Problem(
-          result['errors']?[0]?['message'] ?? 'Не удалось записать изменения',
-        );
+        final reason = result['errors']?[0]?['message'] as String?;
+        if (reason?.contains('Resource not accessible') == true) {
+          throw Problem(
+            'Проверьте доступ токена к репозиторию и право Contents → Read and write.',
+          );
+        }
+        throw Problem(reason ?? 'Не удалось записать изменения');
       }
     }
     throw Problem('Ветка изменилась во время сохранения. Повторите запись.');

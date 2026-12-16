@@ -367,6 +367,18 @@ class _ProjectsState extends State<Projects> {
                   label: const Text('Подключить проект'),
                 ),
               ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => launchUrl(
+                    Uri.parse(
+                      'https://github.com/Ureshipan/dris_tecky/tree/v5#новая-база',
+                    ),
+                  ),
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  label: const Text('Шаблон новой базы'),
+                ),
+              ),
             ],
           ),
         ),
