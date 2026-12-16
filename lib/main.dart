@@ -89,7 +89,7 @@ class _AccountState extends State<Account> {
       await secret.write(jsonEncode({'user': name, ...access.toJson()}));
       stored = true;
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -97,6 +97,7 @@ class _AccountState extends State<Account> {
             ),
           ),
         );
+      }
     }
   }
 
@@ -192,8 +193,9 @@ class _AccountState extends State<Account> {
       if (await launchUrl(
         verificationUri,
         mode: LaunchMode.externalApplication,
-      ))
+      )) {
         return;
+      }
     } catch (_) {}
     if (mounted && challenge == code) {
       setState(() => error = 'Откройте github.com/login/device и введите код.');

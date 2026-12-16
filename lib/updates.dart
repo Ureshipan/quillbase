@@ -172,8 +172,9 @@ class _UpdateButtonState extends State<UpdateButton> {
     } finally {
       applying = false;
       if (mounted) setState(() {});
-      if (messenger.mounted)
+      if (messenger.mounted) {
         messenger.showSnackBar(SnackBar(content: Text(message)));
+      }
     }
   }
 

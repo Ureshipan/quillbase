@@ -38,8 +38,9 @@ class Credentials {
     process.stdin.add(utf8.encode(value));
     await process.stdin.close();
     await streams;
-    if (await process.exitCode != 0)
+    if (await process.exitCode != 0) {
       throw StateError('Cannot store credentials');
+    }
   }
 
   Future<void> delete() async {

@@ -110,8 +110,9 @@ class OAuth {
 
   Access _access(Json data) {
     final token = data['access_token'];
-    if (token is! String || token.isEmpty)
+    if (token is! String || token.isEmpty) {
       throw Problem('Войдите в GitHub заново.');
+    }
     final ttl = data['expires_in'] as int?;
     return Access(
       token,

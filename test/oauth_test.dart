@@ -38,8 +38,9 @@ void main() {
         expect(r.url.path, '/login/oauth/access_token');
         expect(r.bodyFields['device_code'], 'device');
         if (step++ == 0) return reply({'error': 'authorization_pending'}, 400);
-        if (step == 2)
+        if (step == 2) {
           return reply({'error': 'slow_down', 'interval': 11}, 400);
+        }
         return reply({
           'access_token': 'ok',
           'refresh_token': 'refresh',
