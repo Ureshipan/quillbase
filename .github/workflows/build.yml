@@ -2,6 +2,7 @@ name: Build Quillbase
 on:
   push:
     branches: [main]
+    paths-ignore: [.github/workflows/release.yml, README.md]
   pull_request:
   workflow_dispatch:
 permissions:
