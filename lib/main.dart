@@ -1,9 +1,12 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'credentials.dart';
+import 'oauth.dart';
+import 'updates.dart';
 import 'repository.dart';
 import 'store.dart';
 import 'workspace.dart';
@@ -55,12 +58,16 @@ class Account extends StatefulWidget {
 
 class _AccountState extends State<Account> {
   static final secret = Credentials();
-  bool stored = false;
   final field = TextEditingController();
   Github? github;
   Store? cache;
+  Session? session;
+  OAuth? attempt;
+  DeviceCode? challenge;
   String? user, error;
-  bool busy = true, remember = true;
+  bool busy = true, remember = true, stored = false, privateRepos = false;
+  bool manual = false;
+
   @override
   void initState() {
     super.initState();
@@ -70,8 +77,35 @@ class _AccountState extends State<Account> {
   @override
   void dispose() {
     field.dispose();
+    attempt?.close();
+    session?.close();
     github?.client.close();
     super.dispose();
+  }
+
+  Future<void> persist(String name, Access access) async {
+    if (!remember) return;
+    try {
+      await secret.write(jsonEncode({'user': name, ...access.toJson()}));
+      stored = true;
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Не удалось сохранить вход. Сеанс действует до закрытия приложения.',
+            ),
+          ),
+        );
+    }
+  }
+
+  void startSession(String name, Store local, Access access) {
+    final active = Session(access, (next) => persist(name, next));
+    session = active;
+    cache = local;
+    user = name;
+    github = Github.session(active.token);
   }
 
   Future<void> restore() async {
@@ -79,10 +113,10 @@ class _AccountState extends State<Account> {
       final raw = await secret.read();
       if (raw != null) {
         stored = true;
-        final credentials = jsonDecode(raw);
-        cache = await Store.open(credentials['user']);
-        user = credentials['user'];
-        github = Github(credentials['token']);
+        final data = jsonDecode(raw) as Json;
+        final name = data['user'] as String;
+        final local = await Store.open(name);
+        if (mounted) startSession(name, local, Access.read(data));
       }
     } catch (_) {
       remember = false;
@@ -92,45 +126,82 @@ class _AccountState extends State<Account> {
   }
 
   Future<void> connect() async {
-    final token = field.text.trim();
-    if (token.isEmpty || busy) return;
+    if (busy || (manual && field.text.trim().isEmpty)) return;
     setState(() {
       busy = true;
       error = null;
     });
-    final client = Github(token);
+    final flow = OAuth();
+    attempt = flow;
     try {
-      final name = await client.login();
-      final local = await Store.open(name);
-      if (remember) {
-        try {
-          await secret.write(jsonEncode({'user': name, 'token': token}));
-          stored = true;
-        } catch (_) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text(
-                  'Не удалось сохранить токен. Вход на один сеанс.',
-                ),
-              ),
-            );
-          }
-        }
+      Access access;
+      if (manual) {
+        access = Access(field.text.trim());
+      } else {
+        final code = await flow.start(privateRepos: privateRepos);
+        if (!mounted || flow != attempt) return;
+        setState(() => challenge = code);
+        access = await flow.authorize(code);
       }
-      field.clear();
-      cache = local;
-      user = name;
-      github = client;
+      if (!mounted || flow != attempt) return;
+      setState(() => challenge = null);
+      final client = Github(access.token);
+      try {
+        final name = await client.login();
+        final local = await Store.open(name);
+        await persist(name, access);
+        if (!mounted || flow != attempt) return;
+        field.clear();
+        startSession(name, local, access);
+      } finally {
+        client.client.close();
+      }
     } catch (e) {
-      client.client.close();
-      error = e is Problem ? e.message : 'Проверьте интернет и повторите вход';
+      if (mounted && flow == attempt) {
+        error = e is Problem
+            ? e.message
+            : 'Не удалось войти. Проверьте соединение и повторите попытку.';
+      }
     } finally {
-      if (mounted) setState(() => busy = false);
+      flow.close();
+      if (mounted && flow == attempt) {
+        setState(() {
+          busy = false;
+          attempt = null;
+          challenge = null;
+        });
+      }
+    }
+  }
+
+  void cancel() {
+    attempt?.close();
+    setState(() {
+      busy = false;
+      attempt = null;
+      challenge = null;
+      error = null;
+    });
+  }
+
+  Future<void> openBrowser(DeviceCode code) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: code.code));
+    } catch (_) {}
+    try {
+      if (await launchUrl(
+        verificationUri,
+        mode: LaunchMode.externalApplication,
+      ))
+        return;
+    } catch (_) {}
+    if (mounted && challenge == code) {
+      setState(() => error = 'Откройте github.com/login/device и введите код.');
     }
   }
 
   Future<void> logout() async {
+    await session?.close();
     try {
       if (stored) await secret.delete();
       stored = false;
@@ -139,7 +210,7 @@ class _AccountState extends State<Account> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Не удалось удалить токен из связки ключей. Отзовите его в GitHub.',
+              'Не удалось удалить сохранённый вход. Отзовите доступ в настройках GitHub.',
             ),
           ),
         );
@@ -148,9 +219,13 @@ class _AccountState extends State<Account> {
     github?.client.close();
     if (mounted) {
       setState(() {
+        session = null;
         user = null;
         github = null;
         cache = null;
+        manual = false;
+        privateRepos = false;
+        error = null;
       });
     }
   }
@@ -166,6 +241,7 @@ class _AccountState extends State<Account> {
       );
     }
     final theme = Theme.of(context);
+    final code = challenge;
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -176,13 +252,16 @@ class _AccountState extends State<Account> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Icon(
-                      Icons.auto_stories_outlined,
-                      size: 46,
-                      color: theme.colorScheme.primary,
-                    ),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.auto_stories_outlined,
+                        size: 46,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const Spacer(),
+                      const UpdateButton(),
+                    ],
                   ),
                   const SizedBox(height: 18),
                   Text(
@@ -197,56 +276,120 @@ class _AccountState extends State<Account> {
                     'Ваши базы знаний на GitHub',
                     style: theme.textTheme.titleMedium,
                   ),
-                  const SizedBox(height: 26),
-                  const Text(
-                    'Выберите свои репозитории при создании токена и разрешите чтение и запись Contents.',
-                  ),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: () => launchUrl(
-                        Uri.parse(
-                          'https://github.com/settings/personal-access-tokens/new?name=Quillbase&contents=write',
+                  const SizedBox(height: 24),
+                  if (code != null) ...[
+                    const Text(
+                      'Вставьте этот одноразовый код на github.com/login/device и подтвердите вход. Затем вернитесь в Quillbase.',
+                    ),
+                    const SizedBox(height: 16),
+                    Center(
+                      child: SelectableText(
+                        code.code,
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 2,
                         ),
                       ),
-                      icon: const Icon(Icons.open_in_new, size: 18),
-                      label: const Text('Создать токен в GitHub'),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: field,
-                    obscureText: true,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    decoration: const InputDecoration(
-                      labelText: 'Токен GitHub',
-                      prefixIcon: Icon(Icons.key),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      onPressed: () => openBrowser(code),
+                      icon: const Icon(Icons.open_in_browser),
+                      label: const Text('Скопировать код и открыть GitHub'),
                     ),
-                    onSubmitted: (_) => connect(),
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: remember,
-                    onChanged: (v) => setState(() => remember = v!),
-                    title: const Text('Запомнить на этом устройстве'),
-                    controlAffinity: ListTileControlAffinity.leading,
-                  ),
-                  if (error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 14),
-                      child: Text(
-                        error!,
-                        style: TextStyle(color: theme.colorScheme.error),
+                    const SizedBox(height: 14),
+                    const LinearProgressIndicator(),
+                    const SizedBox(height: 8),
+                    const Center(
+                      child: Text('Ожидаем подтверждения в браузере'),
+                    ),
+                    TextButton(onPressed: cancel, child: const Text('Отмена')),
+                  ] else ...[
+                    if (manual) ...[
+                      const Text(
+                        'Для доступа только к выбранным базам укажите токен с правами Contents → Read and write.',
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: () => launchUrl(
+                            Uri.parse(
+                              'https://github.com/settings/personal-access-tokens/new?name=Quillbase&contents=write',
+                            ),
+                          ),
+                          icon: const Icon(Icons.open_in_new, size: 18),
+                          label: const Text('Создать токен в GitHub'),
+                        ),
+                      ),
+                      TextField(
+                        controller: field,
+                        obscureText: true,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        decoration: const InputDecoration(
+                          labelText: 'Токен GitHub',
+                          prefixIcon: Icon(Icons.key),
+                        ),
+                        onSubmitted: (_) => connect(),
+                      ),
+                    ] else ...[
+                      Text(
+                        privateRepos
+                            ? 'Вы разрешите Quillbase доступ ко всем доступным вам репозиториям, включая закрытые (repo).'
+                            : 'Подтвердите в браузере доступ к публичным репозиториям для чтения и записи (public_repo).',
+                      ),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: privateRepos,
+                        onChanged: busy
+                            ? null
+                            : (v) => setState(() => privateRepos = v!),
+                        title: const Text('Включить закрытые репозитории'),
+                        controlAffinity: ListTileControlAffinity.leading,
+                      ),
+                    ],
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: remember,
+                      onChanged: busy
+                          ? null
+                          : (v) => setState(() => remember = v!),
+                      title: const Text('Запомнить на этом устройстве'),
+                      controlAffinity: ListTileControlAffinity.leading,
+                    ),
+                    FilledButton(
+                      onPressed: busy ? null : connect,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(
+                          busy
+                              ? 'Подключение…'
+                              : manual
+                              ? 'Войти с токеном'
+                              : 'Войти через GitHub',
+                        ),
                       ),
                     ),
-                  FilledButton(
-                    onPressed: busy ? null : connect,
-                    child: Padding(
-                      padding: const EdgeInsets.all(13),
-                      child: Text(busy ? 'Подключение…' : 'Войти'),
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => setState(() {
+                              manual = !manual;
+                              field.clear();
+                              error = null;
+                            }),
+                      child: Text(
+                        manual
+                            ? 'Войти через браузер'
+                            : 'Использовать персональный токен',
+                      ),
                     ),
-                  ),
+                  ],
+                  if (error != null)
+                    Text(
+                      error!,
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
                 ],
               ),
             ),
@@ -306,6 +449,7 @@ class _ProjectsState extends State<Projects> {
           Flexible(
             child: Text('@${widget.login}', overflow: TextOverflow.ellipsis),
           ),
+          const UpdateButton(),
           IconButton(
             tooltip: 'Выйти',
             onPressed: widget.logout,

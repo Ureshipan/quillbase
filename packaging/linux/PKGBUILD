@@ -1,0 +1,21 @@
+pkgname=quillbase
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Markdown knowledge base editor for GitHub'
+arch=('x86_64')
+url='https://github.com/Ureshipan/quillbase'
+license=('custom')
+depends=('gtk3' 'libsecret' 'libglvnd' 'xdg-utils' 'curl' 'gnupg' 'gcc-libs')
+optdepends=('gnome-keyring: remember GitHub sign-in' 'polkit: install verified updates from the app')
+options=('!strip' '!debug')
+# CI supplies the local artifact and pins its checksum before calling makepkg.
+source=('Quillbase-linux-x64.tar.gz')
+sha256sums=('@SHA256@')
+package() {
+    install -d "$pkgdir/opt/quillbase" "$pkgdir/usr/bin"
+    cp -a quillbase lib data VERSION release.gpg update.sh "$pkgdir/opt/quillbase/"
+    printf 'arch\n' > "$pkgdir/opt/quillbase/INSTALL_KIND"
+    ln -s /opt/quillbase/quillbase "$pkgdir/usr/bin/quillbase"
+    install -Dm644 app.quillbase.quillbase.desktop "$pkgdir/usr/share/applications/app.quillbase.quillbase.desktop"
+    install -Dm644 quillbase.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/app.quillbase.quillbase.svg"
+}

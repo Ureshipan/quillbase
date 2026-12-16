@@ -1,31 +1,44 @@
 name: Publish signed packages
 on:
   push:
-    branches: [main]
-    paths: [.github/workflows/release.yml]
     tags: ['v*.*.*']
+  workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   publish:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Fetch packages prepared by the offline signer
         uses: actions/checkout@v6
         with:
+          path: prepared
           ref: release-files/${{ github.ref_name }}
           persist-credentials: false
       - name: Verify and publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          gpg --dearmor < packaging/linux/release.asc > quillbase.gpg
+          cd prepared
           test "$(cat source.txt)" = "$GITHUB_SHA"
-          test "$(wc -l < SHA256SUMS)" = 2
-          sha256sum Quillbase-android.apk Quillbase-linux-x64.tar.gz | diff -u SHA256SUMS -
-          gh release create "$GITHUB_REF_NAME" --verify-tag \
-            --title "Quillbase ${GITHUB_REF_NAME#v}" --notes-file release.md \
-            Quillbase-android.apk Quillbase-linux-x64.tar.gz SHA256SUMS
+          version=${GITHUB_REF_NAME#v}
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(dpkg-deb -f Quillbase-linux-amd64.deb Version)" = "$version"
+          files=(Quillbase-android.apk Quillbase-linux-x64.tar.gz Quillbase-linux-amd64.deb "quillbase-$version-1-x86_64.pkg.tar.zst")
+          sha256sum "${files[@]}" | diff -u SHA256SUMS -
+          gpgv --keyring "$GITHUB_WORKSPACE/quillbase.gpg" SHA256SUMS.asc SHA256SUMS
+          gpgv --keyring "$GITHUB_WORKSPACE/quillbase.gpg" InRelease
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
+            --title "Quillbase $version" --notes-file release.md \
+            "${files[@]}" SHA256SUMS SHA256SUMS.asc InRelease Packages Packages.gz ../quillbase.gpg
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
   android:
     name: Launch signed release on Android 15
     needs: publish
@@ -41,7 +54,7 @@ jobs:
         run: |
           release=()
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then release=("$GITHUB_REF_NAME"); fi
-          gh release download "${release[@]}"  --repo "$GITHUB_REPOSITORY" -p Quillbase-android.apk -p SHA256SUMS
+          gh release download "${release[@]}" --repo "$GITHUB_REPOSITORY" -p Quillbase-android.apk -p SHA256SUMS
           sha256sum --check --ignore-missing SHA256SUMS
       - name: Install and start
         run: |

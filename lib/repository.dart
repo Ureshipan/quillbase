@@ -123,8 +123,10 @@ String blobId(List<int> data) => sha1.convert([
 
 class Github {
   final http.Client client;
-  final String token;
-  Github(this.token, {http.Client? transport})
+  final Future<String> Function() _token;
+  Github(String token, {http.Client? transport})
+    : this.session(() async => token, transport: transport);
+  Github.session(this._token, {http.Client? transport})
     : client = transport ?? http.Client();
 
   Future<dynamic> _request(
@@ -134,6 +136,7 @@ class Github {
   }) async {
     final uri = Uri.parse('https://api.github.com/$path');
     if (uri.host != 'api.github.com') throw Problem('Неверный адрес');
+    final token = await _token();
     final request = http.Request(body == null ? 'GET' : 'POST', uri)
       ..followRedirects = false
       ..headers.addAll({
@@ -149,7 +152,7 @@ class Github {
         .timeout(const Duration(seconds: 35));
     if (r.statusCode == 404 && allowMissing) return null;
     if (r.statusCode == 401) {
-      throw Problem('GitHub отклонил токен. Войдите заново.');
+      throw Problem('Сеанс GitHub завершён. Войдите заново.');
     }
     if (r.statusCode == 403) {
       throw Problem(

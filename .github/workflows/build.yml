@@ -80,3 +80,44 @@ jobs:
           name: quillbase-${{ matrix.platform }}
           path: output/
           if-no-files-found: error
+  arch:
+    name: Package and test on Arch Linux
+    needs: build
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    timeout-minutes: 18
+    steps:
+      - name: Install packaging and desktop dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git gtk3 libsecret libglvnd mesa xdg-utils xorg-server-xvfb xorg-xauth desktop-file-utils
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          name: quillbase-linux
+          path: input
+      - name: Create, install, run and remove the native package
+        shell: bash
+        run: |
+          set -euo pipefail
+          useradd -m builder
+          work=/home/builder
+          cp packaging/linux/PKGBUILD input/Quillbase-linux-x64.tar.gz "$work/"
+          version=$(sed -n 's/^version: \([0-9.]*\)+.*/\1/p' pubspec.yaml)
+          sha=$(sha256sum input/Quillbase-linux-x64.tar.gz | cut -d' ' -f1)
+          sed -i "s/@VERSION@/$version/; s/@SHA256@/$sha/" "$work/PKGBUILD"
+          chown builder:builder "$work/PKGBUILD" "$work/Quillbase-linux-x64.tar.gz"
+          runuser -u builder -- bash -c 'cd "$HOME" && makepkg --noconfirm'
+          package="$work/quillbase-$version-1-x86_64.pkg.tar.zst"
+          pacman -U --noconfirm "$package"
+          desktop-file-validate /usr/share/applications/app.quillbase.quillbase.desktop
+          timeout 10s xvfb-run -a /usr/bin/quillbase || test "$?" = 124
+          pacman -R --noconfirm quillbase
+          mkdir output
+          cp "$package" output/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: quillbase-arch
+          path: output/
+          if-no-files-found: error

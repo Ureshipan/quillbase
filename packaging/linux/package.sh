@@ -28,10 +28,14 @@ trap 'rm -rf -- "$stage"' EXIT
 pkg="$stage/pkg"
 install -d "$pkg"/{DEBIAN,opt/quillbase,usr/bin,usr/share/{applications,icons/hicolor/scalable/apps,keyrings},etc/apt/{sources.list.d,preferences.d}}
 cp -a "$bundle/." "$pkg/opt/quillbase/"
+printf 'deb\n' > "$pkg/opt/quillbase/INSTALL_KIND"
+echo "$version" > "$pkg/opt/quillbase/VERSION"
+install -m755 "$here/update.sh" "$pkg/opt/quillbase/"
 ln -s /opt/quillbase/quillbase "$pkg/usr/bin/quillbase"
 install -m 644 "$here/app.quillbase.quillbase.desktop" "$pkg/usr/share/applications/"
 install -m 644 "$here/quillbase.svg" "$pkg/usr/share/icons/hicolor/scalable/apps/app.quillbase.quillbase.svg"
 gpg --dearmor < "$here/release.asc" > "$pkg/usr/share/keyrings/quillbase.gpg"
+cp "$pkg/usr/share/keyrings/quillbase.gpg" "$pkg/opt/quillbase/release.gpg"
 cat > "$pkg/etc/apt/sources.list.d/quillbase.sources" <<'SOURCE'
 Types: deb
 URIs: https://github.com/Ureshipan/quillbase/releases/latest/download/
@@ -57,7 +61,7 @@ Priority: optional
 Installed-Size: $(du -sk "$pkg/opt" | cut -f1)
 Maintainer: Quillbase <quillbase@users.noreply.github.com>
 Homepage: https://github.com/Ureshipan/quillbase
-Depends: libc6 (>= 2.36), libstdc++6 (>= 12), libgtk-3-0, libsecret-1-0, libsecret-tools, libgl1, libegl1, xdg-utils, ca-certificates
+Depends: libc6 (>= 2.36), libstdc++6 (>= 12), libgtk-3-0, libsecret-1-0, libsecret-tools, libgl1, libegl1, xdg-utils, ca-certificates, gpgv, curl
 Recommends: gnome-keyring | keepassxc
 Description: Markdown knowledge base editor for GitHub
  Includes a desktop launcher and a signed APT source for Quillbase updates.
