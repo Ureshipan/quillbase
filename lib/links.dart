@@ -30,16 +30,55 @@ String? resolveFile(Iterable<String> files, String source, String href) {
   return null;
 }
 
-String linkTo(String from, String to) {
-  final relative = posix.relative(to, from: posix.dirname(from));
-  return relative.split('/').map(Uri.encodeComponent).join('/');
+String linkTo(String from, String to, {Iterable<String> files = const []}) {
+  final basename = posix.basename(to);
+  final depth = posix.split(from).length - 1;
+  final short = posix.relative(to, from: posix.dirname(from));
+  // A shortest-path wiki may resolve an ambiguous basename to a root page.
+  // Via the root the link also remains valid in a plain Markdown checkout.
+  final ambiguous =
+      basename == 'index.md' ||
+      files.any((s) => s != to && posix.basename(s) == basename);
+  final relative =
+      depth > 0 && (ambiguous || (depth > 1 && short.startsWith('../')))
+      ? '${'../' * depth}$to'
+      : short;
+  return relative.replaceAllMapped(
+    RegExp(r'[\s()]'),
+    (m) => switch (m[0]) {
+      '(' => '%28',
+      ')' => '%29',
+      _ => Uri.encodeComponent(m[0]!),
+    },
+  );
 }
 
-String wikiPreview(String text) =>
-    text.replaceAllMapped(RegExp(r'(!?)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]'), (m) {
-      final path = m[2]!;
-      return '${m[1]}[${m[3] ?? path}](${Uri.encodeFull(path)})';
-    });
+String? _wikiFile(Iterable<String> files, String source, String href) {
+  final raw = href.split('#').first;
+  if (files.contains('$raw.md')) return '$raw.md';
+  if (files.contains(raw)) return raw;
+  return resolveFile(files, source, href);
+}
+
+String wikiPreview(
+  String text, {
+  String source = 'index.md',
+  Iterable<String> files = const [],
+}) => text.replaceAllMapped(
+  RegExp(
+    r'```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|(!?)\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]',
+  ),
+  (m) {
+    final path = m[2];
+    if (path == null) return m[0]!;
+    final page = _wikiFile(files, source, path);
+    final fragment = path.contains('#') ? '#${path.split('#').last}' : '';
+    final href = page == null
+        ? Uri.encodeFull(path)
+        : linkTo(source, page) + Uri.encodeFull(fragment);
+    return '${m[1]}[${m[3] ?? path}]($href)';
+  },
+);
 
 /// Rewrite unambiguous inline and wiki links, excluding literal code.
 String moveLinks(
@@ -56,12 +95,14 @@ String moveLinks(
   return text.replaceAllMapped(syntax, (m) {
     final raw = m[1] ?? m[3];
     if (raw == null) return m[0]!;
-    final dest = resolveFile(files, source, raw);
+    final dest = m[1] != null
+        ? _wikiFile(files, source, raw)
+        : resolveFile(files, source, raw);
     if (dest == null || (dest != old && current == source)) return m[0]!;
     final path = dest == old ? target : dest;
     if (m[1] != null) {
       return '[[${path.endsWith('.md') ? posix.withoutExtension(path) : path}${m[2]}]]';
     }
-    return '](${linkTo(current, path)}${m[4] ?? ''})';
+    return '](${linkTo(current, path, files: files)}${m[4] ?? ''})';
   });
 }

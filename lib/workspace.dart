@@ -12,6 +12,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:yaml/yaml.dart';
 
 import 'links.dart';
+import 'page_links.dart';
+import 'page_picker.dart';
 import 'repository.dart';
 import 'store.dart';
 
@@ -116,6 +118,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
   }
 
   void edit(String text) {
+    dismissed = null;
     setState(() {
       dirty = text != original;
       pending = false;
@@ -229,6 +232,7 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     ticket++;
     setState(() {
       file = path;
+      dismissed = null;
       base = d == null ? hash : d['base'];
       original = d == null ? text : d['original'];
       editor.text = text;
@@ -525,6 +529,8 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
       }
       final changes = <String, List<int>?>{path: utf8.encode(text)};
       for (final asset in pictures.entries) {
+        // Do not publish a pending upload after its link was removed.
+        if (!text.contains(posix.basename(asset.key))) continue;
         expectations.remove(asset.key);
         changes[asset.key] = await cache.blob(p, asset.value, api);
       }
@@ -698,27 +704,104 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     focus.requestFocus();
   }
 
+  final hints = GlobalKey<PageChoicesState>();
+  TextEditingValue? dismissed;
+
+  LinkPrompt? get prompt {
+    final value = editor.value;
+    if (busy ||
+        file == null ||
+        value == dismissed ||
+        !value.selection.isCollapsed) {
+      return null;
+    }
+    return LinkPrompt.at(value.text, value.selection.extentOffset);
+  }
+
+  void applyLink(String path, TextEditingValue prior, LinkPrompt? match) {
+    if (file == null ||
+        busy ||
+        editor.text != prior.text ||
+        !pages.contains(path)) {
+      notify('Текст или список страниц изменился. Выберите ссылку ещё раз.');
+      return;
+    }
+    final selection = prior.selection;
+    final start =
+        match?.start ??
+        (selection.isValid ? selection.start : prior.text.length);
+    final end = match?.end ?? (selection.isValid ? selection.end : start);
+    final label = selection.isValid ? selection.textInside(prior.text) : '';
+    final value =
+        match?.complete(file!, path, files: pages) ??
+        pageLink(file!, path, label: label, files: pages);
+    editor.value = TextEditingValue(
+      text: prior.text.replaceRange(start, end, value),
+      selection: TextSelection.collapsed(offset: start + value.length),
+    );
+    edit(editor.text);
+    focus.requestFocus();
+  }
+
   Future<void> link() async {
+    if (busy || file == null) return;
+    final source = file!;
+    final prior = editor.value;
+    final match = prompt;
     final path = await showDialog<String>(
       context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('Ссылка на страницу'),
-        children: [
-          for (final item in pages)
-            if (item != file)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(ctx, item),
-                child: Text(item),
-              ),
-        ],
-      ),
+      builder: (_) =>
+          LinkDialog(pages: pages, source: source, initial: match?.query ?? ''),
     );
-    if (path == null || !mounted) return;
-    final caption = editor.selection.isValid
-        ? editor.selection.textInside(editor.text)
-        : '';
-    insert(
-      '[${caption.isEmpty ? posix.basenameWithoutExtension(path) : caption}](${linkTo(file!, path)})',
+    if (!mounted || path == null || source != file) return;
+    if (preview) setState(() => preview = false);
+    applyLink(path, prior, match);
+  }
+
+  Widget editingArea(bool wide, Widget field) {
+    return Focus(
+      canRequestFocus: false,
+      onKeyEvent: (_, event) {
+        if (!focus.hasFocus || prompt == null) return KeyEventResult.ignored;
+        return hints.currentState?.handle(event) ?? KeyEventResult.ignored;
+      },
+      child: LayoutBuilder(
+        builder: (ctx, bounds) => ValueListenableBuilder<TextEditingValue>(
+          valueListenable: editor,
+          child: field,
+          builder: (context, value, child) {
+            final match = prompt;
+            final options = match == null
+                ? const <String>[]
+                : matchPages(pages, file!, match.query);
+            final height = (46.0 * options.length.clamp(1, 3)).clamp(
+              0.0,
+              bounds.maxHeight * 0.43,
+            );
+            return Column(
+              children: [
+                if (wide) formatting(),
+                Expanded(child: child!),
+                if (match != null)
+                  TextFieldTapRegion(
+                    child: SizedBox(
+                      height: height,
+                      child: PageChoices(
+                        key: hints,
+                        compact: true,
+                        paths: options,
+                        choose: (path) => applyLink(path, value, match),
+                        dismiss: () => setState(() => dismissed = value),
+                      ),
+                    ),
+                  )
+                else if (!wide)
+                  formatting(),
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -736,6 +819,9 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
         throw Problem('Размер изображения ограничен 8 МБ');
       }
       final bytes = await first.readAsBytes();
+      if (bytes.length > 8 * 1024 * 1024) {
+        throw Problem('Размер изображения ограничен 8 МБ');
+      }
       if (!mounted || current != file) return;
       final id = cache.cacheUpload(bytes);
       final path = '${p.attachments}/${id.substring(0, 16)}.$ext';
@@ -775,7 +861,11 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
 
   Widget reader() {
     return Markdown(
-      data: wikiPreview(editor.text),
+      data: wikiPreview(
+        editor.text,
+        source: file!,
+        files: {...?tree?.files.keys, ...drafts.keys, ...pictures.keys},
+      ),
       selectable: true,
       imageBuilder: image,
       padding: const EdgeInsets.all(22),
@@ -838,36 +928,32 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     ),
   );
   Widget writer(bool wide) {
-    final area = Expanded(
-      child: TextField(
-        key: ValueKey(file),
-        controller: editor,
-        focusNode: focus,
-        readOnly: busy,
-        textAlignVertical: TextAlignVertical.top,
-        expands: true,
-        maxLines: null,
-        minLines: null,
-        keyboardType: TextInputType.multiline,
-        smartQuotesType: SmartQuotesType.disabled,
-        smartDashesType: SmartDashesType.disabled,
-        autocorrect: false,
-        style: TextStyle(
-          fontFamily: 'monospace',
-          height: 1.55,
-          fontSize: wide ? 15 : 16,
-        ),
-        decoration: const InputDecoration(
-          border: InputBorder.none,
-          contentPadding: EdgeInsets.all(18),
-          hintText: 'Начните писать…',
-        ),
-        onChanged: edit,
+    final area = TextField(
+      key: ValueKey(file),
+      controller: editor,
+      focusNode: focus,
+      readOnly: busy,
+      textAlignVertical: TextAlignVertical.top,
+      expands: true,
+      maxLines: null,
+      minLines: null,
+      keyboardType: TextInputType.multiline,
+      smartQuotesType: SmartQuotesType.disabled,
+      smartDashesType: SmartDashesType.disabled,
+      autocorrect: false,
+      style: TextStyle(
+        fontFamily: 'monospace',
+        height: 1.55,
+        fontSize: wide ? 15 : 16,
       ),
+      decoration: const InputDecoration(
+        border: InputBorder.none,
+        contentPadding: EdgeInsets.all(18),
+        hintText: 'Начните писать…',
+      ),
+      onChanged: edit,
     );
-    return Column(
-      children: [if (wide) formatting(), area, if (!wide) formatting()],
-    );
+    return editingArea(wide, area);
   }
 
   Widget navigation(bool wide) {
@@ -983,6 +1069,8 @@ class _WorkspaceState extends State<Workspace> with WidgetsBindingObserver {
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyS, control: true): save,
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): link,
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): link,
         const SingleActivator(LogicalKeyboardKey.keyS, meta: true): save,
       },
       child: PopScope(
