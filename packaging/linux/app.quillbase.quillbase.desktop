@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Quillbase
+Comment=Edit Markdown knowledge bases on GitHub
+Comment[ru]=Редактор баз знаний Markdown на GitHub
+Exec=quillbase
+Icon=app.quillbase.quillbase
+Categories=Office;TextEditor;
+Keywords=wiki;markdown;github;
+Terminal=false
+StartupWMClass=app.quillbase.quillbase

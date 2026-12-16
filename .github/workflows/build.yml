@@ -10,18 +10,27 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    container: ${{ matrix.platform == 'linux' && 'debian:bullseye' || null }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         platform: [android, linux]
     steps:
-      - uses: actions/checkout@v6
-      - name: Install Linux libraries
+      - name: Install Linux build and test dependencies on glibc 2.31
         if: matrix.platform == 'linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libjsoncpp-dev xvfb
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates curl unzip xz-utils zip file clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libjsoncpp-dev xvfb xauth libgl1-mesa-dri python3 gpg desktop-file-utils
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v5
         if: matrix.platform == 'android'
         with:
@@ -65,10 +74,7 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           flutter build linux --release
-          mkdir output
-          cd build/linux/x64/release
-          timeout 8s xvfb-run -a ./bundle/quillbase || test "$?" = 124
-          tar -czf "$GITHUB_WORKSPACE/output/quillbase-linux-x64.tar.gz" -C bundle .
+          bash packaging/linux/package.sh
       - uses: actions/upload-artifact@v7
         with:
           name: quillbase-${{ matrix.platform }}
