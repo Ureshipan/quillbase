@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run in a clean Debian 11 build container, after flutter build linux.
+# Run in a clean Debian 12 build container, after flutter build linux.
 set -euo pipefail
 export LC_ALL=C
 here=$(cd "$(dirname "$0")" && pwd)
@@ -18,7 +18,7 @@ for p in Path(sys.argv[1]).rglob('*'):
     with p.open('rb') as f:
         if f.read(4) != b'\x7fELF': continue
     versions = subprocess.check_output(['readelf', '--version-info', p], text=True)
-    for name, limit in [('GLIBC', (2,31)), ('GLIBCXX',(3,4,28))]:
+    for name, limit in [('GLIBC', (2,36)), ('GLIBCXX',(3,4,30))]:
         required = max((tuple(int(c) for c in v.split('.')) for v in re.findall(r'\b'+name+r'_([0-9.]+)',versions)),default=())
         if required: print(p.name, name, '.'.join(map(str,required)))
         if required > limit: raise SystemExit('Incompatible library: '+str(p))
@@ -57,7 +57,7 @@ Priority: optional
 Installed-Size: $(du -sk "$pkg/opt" | cut -f1)
 Maintainer: Quillbase <quillbase@users.noreply.github.com>
 Homepage: https://github.com/Ureshipan/quillbase
-Depends: libc6 (>= 2.31), libstdc++6 (>= 10), libgtk-3-0, libsecret-1-0, libsecret-tools, libgl1, libegl1, xdg-utils, ca-certificates
+Depends: libc6 (>= 2.36), libstdc++6 (>= 12), libgtk-3-0, libsecret-1-0, libsecret-tools, libgl1, libegl1, xdg-utils, ca-certificates
 Recommends: gnome-keyring | keepassxc
 Description: Markdown knowledge base editor for GitHub
  Includes a desktop launcher and a signed APT source for Quillbase updates.

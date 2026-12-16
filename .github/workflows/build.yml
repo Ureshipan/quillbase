@@ -10,7 +10,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    container: ${{ matrix.platform == 'linux' && 'debian:bullseye' || null }}
+    container: ${{ matrix.platform == 'linux' && 'debian:bookworm' || null }}
     defaults:
       run:
         shell: bash
@@ -23,7 +23,7 @@ jobs:
       matrix:
         platform: [android, linux]
     steps:
-      - name: Install Linux build and test dependencies on glibc 2.31
+      - name: Install Linux build and test dependencies on glibc 2.36
         if: matrix.platform == 'linux'
         run: |
           apt-get update

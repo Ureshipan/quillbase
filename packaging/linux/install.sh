@@ -37,4 +37,3 @@ ln -s "$stage" "$stage.next"
 trap - EXIT
 mv -Tf "$stage.next" "$base/current"
 echo "Quillbase $version · $link"
-
