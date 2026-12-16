@@ -1,9 +1,9 @@
 import 'dart:convert';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'credentials.dart';
 import 'repository.dart';
 import 'store.dart';
 import 'workspace.dart';
@@ -54,7 +54,8 @@ class Account extends StatefulWidget {
 }
 
 class _AccountState extends State<Account> {
-  static const secret = FlutterSecureStorage();
+  static final secret = Credentials();
+  bool stored = false;
   final field = TextEditingController();
   Github? github;
   Store? cache;
@@ -75,8 +76,9 @@ class _AccountState extends State<Account> {
 
   Future<void> restore() async {
     try {
-      final raw = await secret.read(key: 'account');
+      final raw = await secret.read();
       if (raw != null) {
+        stored = true;
         final credentials = jsonDecode(raw);
         cache = await Store.open(credentials['user']);
         user = credentials['user'];
@@ -102,10 +104,8 @@ class _AccountState extends State<Account> {
       final local = await Store.open(name);
       if (remember) {
         try {
-          await secret.write(
-            key: 'account',
-            value: jsonEncode({'user': name, 'token': token}),
-          );
+          await secret.write(jsonEncode({'user': name, 'token': token}));
+          stored = true;
         } catch (_) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -132,12 +132,15 @@ class _AccountState extends State<Account> {
 
   Future<void> logout() async {
     try {
-      await secret.delete(key: 'account');
+      if (stored) await secret.delete();
+      stored = false;
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Проверьте доступность системной связки ключей'),
+            content: Text(
+              'Не удалось удалить токен из связки ключей. Отзовите его в GitHub.',
+            ),
           ),
         );
       }

@@ -42,12 +42,14 @@ jobs:
           beforeSettings { settings ->
               if (settings.settingsDir.name == "gradle") {
                   settings.pluginManagement.repositories {
+                      gradlePluginPortal { content { includeGroupByRegex 'org[.]gradle[.].*' } }
                       mavenCentral()
-                      gradlePluginPortal()
+                      google()
                   }
               }
           }
           GRADLE
+          echo 'org.gradle.logging.level=info' >> "$HOME/.gradle/gradle.properties"
           flutter build apk --release --build-number="${{ github.run_number }}"
           mkdir output
           apk=build/app/outputs/flutter-apk/app-release.apk
