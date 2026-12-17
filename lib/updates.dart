@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const appVersion = '0.3.0';
+const appVersion = '0.3.1';
 const releasePage = 'https://github.com/Ureshipan/quillbase/releases/latest';
 final _version = RegExp(r'^v?([0-9]+)\.([0-9]+)\.([0-9]+)$');
 

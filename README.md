@@ -9,7 +9,7 @@
 | Система | Как установить |
 |---|---|
 | Astra Linux с glibc 2.36, Debian 12 и совместимые системы | Скачайте [пакет .deb](https://github.com/Ureshipan/quillbase/releases/latest/download/Quillbase-linux-amd64.deb) и выполните `sudo apt install ./Quillbase-linux-amd64.deb`. Пакет добавляет подписанный источник APT для Quillbase. |
-| CachyOS и Arch Linux | Скачайте пакет `.pkg.tar.zst` из выпуска, выполните `sudo pacman -U ./quillbase-0.3.0-1-x86_64.pkg.tar.zst`. Подставьте имя скачанного файла, если версия изменилась. |
+| CachyOS и Arch Linux | Скачайте пакет `.pkg.tar.zst` из выпуска, выполните `sudo pacman -U ./quillbase-0.3.1-1-x86_64.pkg.tar.zst`. Подставьте имя скачанного файла, если версия изменилась. |
 | Linux без прав администратора | Распакуйте [архив](https://github.com/Ureshipan/quillbase/releases/latest/download/Quillbase-linux-x64.tar.gz) в отдельную папку, запустите `./quillbase`, нажмите значок установки и выберите «Установить для меня». Можно также выполнить `bash install.sh`. |
 | Android | Установите [подписанный APK](https://github.com/Ureshipan/quillbase/releases/latest/download/Quillbase-android.apk). При обновлении установите поверх предыдущей версии. |
 
@@ -21,6 +21,8 @@
 2. По умолчанию OAuth запрашивает `public_repo` для публичных репозиториев. Для доступа к закрытым репозиториям включите соответствующую опцию до входа (`repo`). Эти [разрешения GitHub](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps) шире одного проекта. Чтобы разрешить доступ только к выбранным базам, можно использовать [персональный токен](https://github.com/settings/personal-access-tokens/new?name=Quillbase&contents=write) с правом Contents → Read and write.
 3. Нажмите «Подключить проект». Выберите репозиторий или вставьте `owner/repo`. Если в корне основной ветки есть `quillbase.json`, профиль загрузится автоматически. Для других репозиториев укажите ветку и папку с Markdown вручную.
 4. Выберите статью, измените её и нажмите «Сохранить» или Ctrl+S. Для новой папки введите путь вроде `Каталог/Страница`. Чтобы сменить базу, вернитесь к списку проектов.
+
+На Android Quillbase продолжает проверку входа после возврата из браузера. Если соединение прервётся при загрузке профиля, дождитесь автоматических попыток или нажмите «Повторить». Пока приложение открыто, заново вводить код для загрузки профиля не нужно. Если код истёк, начните новый вход.
 
 ## Ссылки и изображения
 

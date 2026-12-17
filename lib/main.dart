@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -56,7 +58,7 @@ class Account extends StatefulWidget {
   State<Account> createState() => _AccountState();
 }
 
-class _AccountState extends State<Account> {
+class _AccountState extends State<Account> with WidgetsBindingObserver {
   static final secret = Credentials();
   final field = TextEditingController();
   Github? github;
@@ -64,6 +66,11 @@ class _AccountState extends State<Account> {
   Session? session;
   OAuth? attempt;
   DeviceCode? challenge;
+  // Retain redeemed access in memory until the profile and local store are ready.
+  Access? pending;
+  String? pendingLogin;
+  String? status;
+  Completer<void>? paused;
   String? user, error;
   bool busy = true, remember = true, stored = false, privateRepos = false;
   bool manual = false;
@@ -71,11 +78,33 @@ class _AccountState extends State<Account> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     restore();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) resumeLogin();
+  }
+
+  void resumeLogin() {
+    paused?.complete();
+    paused = null;
+  }
+
+  Future<void> waitForApp() async {
+    // When the browser covers the app, Android can freeze its network sockets.
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      await (paused ??= Completer<void>()).future;
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    resumeLogin();
     field.dispose();
     attempt?.close();
     session?.close();
@@ -103,11 +132,16 @@ class _AccountState extends State<Account> {
 
   void startSession(String name, Store local, Access access) {
     final active = Session(access, (next) => persist(name, next));
+    pending = null;
+    pendingLogin = null;
     session = active;
     cache = local;
     user = name;
     github = Github.session(active.token);
   }
+
+  static const storageError =
+      'Не удалось открыть папку Quillbase на устройстве. Проверьте свободное место и повторите попытку.';
 
   Future<void> restore() async {
     try {
@@ -116,8 +150,15 @@ class _AccountState extends State<Account> {
         stored = true;
         final data = jsonDecode(raw) as Json;
         final name = data['user'] as String;
-        final local = await Store.open(name);
-        if (mounted) startSession(name, local, Access.read(data));
+        final access = Access.read(data);
+        try {
+          final local = await Store.open(name);
+          if (mounted) startSession(name, local, access);
+        } catch (_) {
+          pendingLogin = name;
+          pending = access;
+          error = storageError;
+        }
       }
     } catch (_) {
       remember = false;
@@ -127,60 +168,94 @@ class _AccountState extends State<Account> {
   }
 
   Future<void> connect() async {
-    if (busy || (manual && field.text.trim().isEmpty)) return;
+    if (busy || (manual && pending == null && field.text.trim().isEmpty)) {
+      return;
+    }
     setState(() {
       busy = true;
+      status = null;
       error = null;
     });
-    final flow = OAuth();
+    late final OAuth flow;
+    bool active() => mounted && attempt == flow;
+    flow = OAuth(
+      waitForApp: waitForApp,
+      onStatus: (value) {
+        if (active()) setState(() => status = value);
+      },
+    );
     attempt = flow;
     try {
-      Access access;
-      if (manual) {
-        access = Access(field.text.trim());
-      } else {
-        final code = await flow.start(privateRepos: privateRepos);
-        if (!mounted || flow != attempt) return;
-        setState(() => challenge = code);
-        access = await flow.authorize(code);
+      Access? access = pending;
+      if (access == null) {
+        if (manual) {
+          access = Access(field.text.trim());
+        } else {
+          final code = await flow.start(privateRepos: privateRepos);
+          if (!active()) return;
+          setState(() => challenge = code);
+          access = await flow.authorize(code);
+        }
+        if (!active()) return;
+        setState(() {
+          challenge = null;
+          pending = access;
+          status = null;
+        });
       }
-      if (!mounted || flow != attempt) return;
-      setState(() => challenge = null);
-      final client = Github(access.token);
-      try {
-        final name = await client.login();
-        final local = await Store.open(name);
-        await persist(name, access);
-        if (!mounted || flow != attempt) return;
-        field.clear();
-        startSession(name, local, access);
-      } finally {
-        client.client.close();
+      var name = pendingLogin;
+      if (name == null) {
+        final client = Github(access.token);
+        try {
+          name = await flow.profile(client);
+        } finally {
+          client.client.close();
+        }
+        if (!active()) return;
+        setState(() => pendingLogin = name);
       }
+      final local = await Store.open(name);
+      if (!active()) return;
+      await persist(name, access);
+      if (!active()) return;
+      field.clear();
+      startSession(name, local, access);
     } catch (e) {
-      if (mounted && flow == attempt) {
-        error = e is Problem
-            ? e.message
-            : 'Не удалось войти. Проверьте соединение и повторите попытку.';
+      if (!active()) return;
+      if (pendingLogin != null) {
+        error = storageError;
+      } else {
+        final profile = pending != null;
+        error = loginError(e, profile ? 'api.github.com' : 'github.com');
+        if (e is Problem && e is! ServiceUnavailable) pending = null;
       }
     } finally {
       flow.close();
-      if (mounted && flow == attempt) {
+      if (active()) {
         setState(() {
           busy = false;
           attempt = null;
           challenge = null;
+          status = null;
         });
       }
     }
   }
 
-  void cancel() {
+  Future<void> cancel() async {
     attempt?.close();
+    resumeLogin();
+    if (stored) {
+      await logout();
+      if (!mounted) return;
+    }
     setState(() {
       busy = false;
       attempt = null;
       challenge = null;
+      pending = null;
+      pendingLogin = null;
+      status = null;
       error = null;
     });
   }
@@ -302,10 +377,34 @@ class _AccountState extends State<Account> {
                     const SizedBox(height: 14),
                     const LinearProgressIndicator(),
                     const SizedBox(height: 8),
-                    const Center(
-                      child: Text('Ожидаем подтверждения в браузере'),
+                    Center(
+                      child: Text(status ?? 'Ожидаем подтверждения в браузере'),
                     ),
                     TextButton(onPressed: cancel, child: const Text('Отмена')),
+                  ] else if (pending != null) ...[
+                    Text(
+                      pendingLogin != null
+                          ? (busy
+                                ? 'Открываем данные Quillbase на устройстве…'
+                                : 'Профиль GitHub загружен.')
+                          : status ??
+                                (busy
+                                    ? 'Загружаем профиль GitHub…'
+                                    : 'Не удалось загрузить профиль. Можно повторить запрос без нового кода.'),
+                    ),
+                    const SizedBox(height: 16),
+                    if (busy)
+                      const LinearProgressIndicator()
+                    else
+                      FilledButton(
+                        onPressed: connect,
+                        child: const Text('Повторить'),
+                      ),
+                    if (!busy || pendingLogin == null)
+                      TextButton(
+                        onPressed: cancel,
+                        child: const Text('Отмена'),
+                      ),
                   ] else ...[
                     if (manual) ...[
                       const Text(

@@ -17,6 +17,18 @@ class Problem implements Exception {
   String toString() => message;
 }
 
+/// Retry only explicitly transient responses, and only during sign-in.
+class ServiceUnavailable extends Problem {
+  final int status;
+  final int retryAfter;
+  ServiceUnavailable(this.status, Map<String, String> headers)
+    : retryAfter = int.tryParse(headers['retry-after'] ?? '') ?? 0,
+      super('GitHub временно недоступен (HTTP $status). Попробуйте позже.');
+
+  static bool matches(int status) =>
+      status == 408 || status == 429 || (status >= 500 && status < 600);
+}
+
 bool validPath(String path) =>
     path.length <= 480 &&
     path
@@ -151,6 +163,9 @@ class Github {
         .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 35));
     if (r.statusCode == 404 && allowMissing) return null;
+    if (ServiceUnavailable.matches(r.statusCode)) {
+      throw ServiceUnavailable(r.statusCode, r.headers);
+    }
     if (r.statusCode == 401) {
       throw Problem('Сеанс GitHub завершён. Войдите заново.');
     }
@@ -170,7 +185,14 @@ class Github {
     return jsonDecode(utf8.decode(r.bodyBytes));
   }
 
-  Future<String> login() async => (await _request('user'))['login'];
+  Future<String> login() async {
+    final data = await _request('user');
+    if (data is Json && data['login'] is String && data['login'].isNotEmpty) {
+      return data['login'];
+    }
+    throw const FormatException('Missing login');
+  }
+
   Future<List<String>> repositories() async {
     final list = await _request('user/repos?per_page=100&sort=pushed');
     return [
