@@ -95,8 +95,9 @@ class _AccountState extends State<Account> with WidgetsBindingObserver {
   Future<void> waitForApp() async {
     // When the browser covers the app, Android can freeze its network sockets.
     final state = WidgetsBinding.instance.lifecycleState;
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
+    if (Platform.isAndroid &&
+        state != null &&
+        state != AppLifecycleState.resumed) {
       await (paused ??= Completer<void>()).future;
     }
   }
